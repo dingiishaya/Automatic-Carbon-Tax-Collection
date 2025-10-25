@@ -7,12 +7,14 @@
 (define-constant ERR-REPORT-ALREADY-EXISTS (err u106))
 (define-constant ERR-REPORT-NOT-FOUND (err u107))
 (define-constant ERR-PAYMENT-FAILED (err u108))
+(define-constant ERR-PAUSED (err u109))
 
 (define-data-var contract-owner principal tx-sender)
 (define-data-var carbon-tax-rate uint u50)
 (define-data-var total-tax-collected uint u0)
 (define-data-var next-company-id uint u1)
 (define-data-var reporting-deadline uint u52560)
+(define-data-var paused bool false)
 
 (define-map companies
     { company-id: uint }
@@ -78,6 +80,10 @@
     (var-get reporting-deadline)
 )
 
+(define-read-only (get-paused)
+    (var-get paused)
+)
+
 (define-read-only (get-company-info (company-id uint))
     (map-get? companies { company-id: company-id })
 )
@@ -126,6 +132,7 @@
             (company-id (var-get next-company-id))
             (caller tx-sender)
         )
+        (asserts! (not (var-get paused)) ERR-PAUSED)
         (asserts! (is-none (map-get? company-principals { owner: caller }))
             ERR-ALREADY-REGISTERED
         )
@@ -156,6 +163,7 @@
             (company-id (get company-id company-data))
             (tax-amount (calculate-carbon-tax emissions-amount))
         )
+        (asserts! (not (var-get paused)) ERR-PAUSED)
         (asserts! (> emissions-amount u0) ERR-INVALID-AMOUNT)
         (asserts! (is-none (get-emission-report company-id reporting-period))
             ERR-REPORT-ALREADY-EXISTS
@@ -186,6 +194,7 @@
         (reporting-period uint)
     )
     (let ((caller tx-sender))
+        (asserts! (not (var-get paused)) ERR-PAUSED)
         (asserts! (is-eq caller (var-get contract-owner)) ERR-NOT-AUTHORIZED)
         (match (get-emission-report company-id reporting-period)
             report (begin
@@ -214,6 +223,7 @@
             (tax-amount (get tax-calculated report))
             (payment-id (var-get next-payment-id))
         )
+        (asserts! (not (var-get paused)) ERR-PAUSED)
         (asserts! (get verified report) ERR-NOT-AUTHORIZED)
         (asserts! (not (get tax-paid report)) ERR-INVALID-AMOUNT)
         (asserts! (> tax-amount u0) ERR-INVALID-AMOUNT)
@@ -247,6 +257,7 @@
 
 (define-public (set-carbon-tax-rate (new-rate uint))
     (begin
+        (asserts! (not (var-get paused)) ERR-PAUSED)
         (asserts! (is-eq tx-sender (var-get contract-owner)) ERR-NOT-AUTHORIZED)
         (asserts! (> new-rate u0) ERR-INVALID-TAX-RATE)
         (asserts! (<= new-rate u1000) ERR-INVALID-TAX-RATE)
@@ -257,6 +268,7 @@
 
 (define-public (set-reporting-deadline (new-deadline uint))
     (begin
+        (asserts! (not (var-get paused)) ERR-PAUSED)
         (asserts! (is-eq tx-sender (var-get contract-owner)) ERR-NOT-AUTHORIZED)
         (asserts! (> new-deadline u0) ERR-INVALID-AMOUNT)
         (var-set reporting-deadline new-deadline)
@@ -266,6 +278,7 @@
 
 (define-public (deactivate-company (company-id uint))
     (begin
+        (asserts! (not (var-get paused)) ERR-PAUSED)
         (asserts! (is-eq tx-sender (var-get contract-owner)) ERR-NOT-AUTHORIZED)
         (match (map-get? companies { company-id: company-id })
             company-info (begin
@@ -281,8 +294,17 @@
 
 (define-public (transfer-ownership (new-owner principal))
     (begin
+        (asserts! (not (var-get paused)) ERR-PAUSED)
         (asserts! (is-eq tx-sender (var-get contract-owner)) ERR-NOT-AUTHORIZED)
         (var-set contract-owner new-owner)
         (ok new-owner)
+    )
+)
+
+(define-public (set-paused (value bool))
+    (begin
+        (asserts! (is-eq tx-sender (var-get contract-owner)) ERR-NOT-AUTHORIZED)
+        (var-set paused value)
+        (ok value)
     )
 )
